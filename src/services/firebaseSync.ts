@@ -68,19 +68,107 @@ export const dbAddVisitorLog = async (logData: any, webhookUrl: string) => {
   }
 };
 
-export const dbSaveSettings = async (settings: {
-  googleSheetWebhook?: string;
-  whatsappNumber?: string;
-  headerGifUrl?: string;
-  customLogoUrl?: string;
-}) => {
-  if (!db) return;
+export const dbSaveSettings = async (
+  settings: {
+    googleSheetWebhook?: string;
+    whatsappNumber?: string;
+    headerGifUrl?: string;
+    customLogoUrl?: string;
+  },
+  onProgress?: (pct: number) => void
+) => {
+  if (!db) {
+    throw new Error('Database Firebase tidak terhubung');
+  }
   try {
     if (authPromise) await authPromise;
     const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'config');
+    const chunksCol = collection(db, 'artifacts', appId, 'public', 'data', 'settings', 'config', 'header_gif_chunks');
+
+    if (settings.headerGifUrl !== undefined) {
+      const gifData = settings.headerGifUrl;
+      const CHUNK_SIZE = 300000;
+      const isLarge = gifData.length > 350000;
+
+      if (isLarge) {
+        const chunkCount = Math.ceil(gifData.length / CHUNK_SIZE);
+        let completedCount = 0;
+        if (onProgress) onProgress(10);
+
+        const chunkPromises = [];
+        for (let i = 0; i < chunkCount; i++) {
+          const chunk = gifData.substring(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+          const chunkRef = doc(chunksCol, String(i));
+          const p = setDoc(chunkRef, { index: i, data: chunk, updatedAt: Date.now() }).then(() => {
+            completedCount++;
+            if (onProgress) {
+              const pct = Math.min(90, Math.round(10 + (completedCount / chunkCount) * 80));
+              onProgress(pct);
+            }
+          });
+          chunkPromises.push(p);
+        }
+        await Promise.all(chunkPromises);
+
+        // Remove any leftover chunks from a previously larger GIF
+        try {
+          const existingChunks = await getDocs(chunksCol);
+          const staleDeletions = existingChunks.docs
+            .filter((d) => {
+              const idx = Number(d.id);
+              return Number.isNaN(idx) || idx >= chunkCount;
+            })
+            .map((d) => deleteDoc(d.ref));
+          if (staleDeletions.length > 0) {
+            await Promise.all(staleDeletions);
+          }
+        } catch (cleanupErr) {
+          console.warn('Cleanup stale GIF chunks warning:', cleanupErr);
+        }
+
+        const { headerGifUrl: _omitted, ...otherSettings } = settings;
+        await setDoc(
+          docRef,
+          {
+            ...otherSettings,
+            headerGifUrl: '',
+            headerGifChunkCount: chunkCount,
+            headerGifUpdatedAt: Date.now(),
+          },
+          { merge: true }
+        );
+        if (onProgress) onProgress(100);
+        return;
+      } else {
+        // Small URL or small data URI: clean up any old chunks first
+        try {
+          const existingChunks = await getDocs(chunksCol);
+          if (!existingChunks.empty) {
+            await Promise.all(existingChunks.docs.map((d) => deleteDoc(d.ref)));
+          }
+        } catch (cleanupErr) {
+          console.warn('Cleanup GIF chunks warning:', cleanupErr);
+        }
+
+        await setDoc(
+          docRef,
+          {
+            ...settings,
+            headerGifChunkCount: 0,
+            headerGifUpdatedAt: Date.now(),
+          },
+          { merge: true }
+        );
+        if (onProgress) onProgress(100);
+        return;
+      }
+    }
+
     await setDoc(docRef, settings, { merge: true });
-  } catch (e) {
-    console.warn('Save settings error:', e);
+    if (onProgress) onProgress(100);
+  } catch (e: any) {
+    console.error('Save settings error:', e);
+    throw new Error(e?.message || 'Gagal menyimpan pengaturan ke cloud database');
   }
 };
 
@@ -97,17 +185,64 @@ export const subscribeToSettings = (
   }) => void
 ) => {
   if (!db) return () => {};
+  let isUnsubscribed = false;
+  let lastChunkUpdatedAt = 0;
+  let cachedChunkedGifUrl = '';
+
   try {
     const settingsDoc = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'config');
-    return onSnapshot(
+    const unsub = onSnapshot(
       settingsDoc,
-      (snap) => {
-        if (snap.exists()) {
-          callback(snap.data() as any);
+      async (snap) => {
+        if (isUnsubscribed || !snap.exists()) return;
+        const data = snap.data() as any;
+
+        if (data.headerGifChunkCount && data.headerGifChunkCount > 0) {
+          if (data.headerGifUpdatedAt && data.headerGifUpdatedAt === lastChunkUpdatedAt && cachedChunkedGifUrl) {
+            callback({ ...data, headerGifUrl: cachedChunkedGifUrl });
+            return;
+          }
+
+          try {
+            if (authPromise) await authPromise;
+            const chunksCol = collection(db, 'artifacts', appId, 'public', 'data', 'settings', 'config', 'header_gif_chunks');
+            let chunksSnap = await getDocs(chunksCol);
+
+            // Brief retry in case chunks just finished replicating
+            if (chunksSnap.size < data.headerGifChunkCount) {
+              await new Promise((r) => setTimeout(r, 500));
+              chunksSnap = await getDocs(chunksCol);
+            }
+
+            if (!isUnsubscribed && !chunksSnap.empty) {
+              const chunksList: { index: number; data: string }[] = [];
+              chunksSnap.forEach((d) => {
+                chunksList.push(d.data() as { index: number; data: string });
+              });
+              chunksList.sort((a, b) => a.index - b.index);
+              const assembledUrl = chunksList.map((c) => c.data).join('');
+              if (assembledUrl) {
+                lastChunkUpdatedAt = data.headerGifUpdatedAt || Date.now();
+                cachedChunkedGifUrl = assembledUrl;
+                callback({ ...data, headerGifUrl: assembledUrl });
+                return;
+              }
+            }
+          } catch (chunkErr) {
+            console.warn('Fetch header GIF chunks error:', chunkErr);
+          }
+        }
+
+        if (!isUnsubscribed) {
+          callback(data);
         }
       },
       (err) => console.warn('Firestore settings listener error:', err)
     );
+    return () => {
+      isUnsubscribed = true;
+      unsub();
+    };
   } catch {
     return () => {};
   }

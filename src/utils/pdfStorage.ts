@@ -4,8 +4,9 @@
  */
 
 const DB_NAME = 'si_bunda_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'pdf_books';
+const SETTINGS_STORE_NAME = 'site_settings';
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -20,6 +21,9 @@ function openDatabase(): Promise<IDBDatabase> {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(SETTINGS_STORE_NAME)) {
+        db.createObjectStore(SETTINGS_STORE_NAME, { keyPath: 'key' });
       }
     };
 
@@ -95,6 +99,55 @@ export async function deletePdfBookFromIndexedDB(bookId: string): Promise<void> 
     });
   } catch (err) {
     console.warn('IndexedDB delete error:', err);
+  }
+}
+
+export async function saveSettingToIndexedDB(key: string, value: string): Promise<void> {
+  try {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(SETTINGS_STORE_NAME, 'readwrite');
+      const store = transaction.objectStore(SETTINGS_STORE_NAME);
+      const req = store.put({ key, value, updatedAt: Date.now() });
+
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  } catch (err) {
+    console.warn('IndexedDB save setting error:', err);
+  }
+}
+
+export async function getSettingFromIndexedDB(key: string): Promise<string | null> {
+  try {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(SETTINGS_STORE_NAME, 'readonly');
+      const store = transaction.objectStore(SETTINGS_STORE_NAME);
+      const req = store.get(key);
+
+      req.onsuccess = () => resolve(req.result?.value || null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch (err) {
+    console.warn('IndexedDB read setting error:', err);
+    return null;
+  }
+}
+
+export async function deleteSettingFromIndexedDB(key: string): Promise<void> {
+  try {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(SETTINGS_STORE_NAME, 'readwrite');
+      const store = transaction.objectStore(SETTINGS_STORE_NAME);
+      const req = store.delete(key);
+
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  } catch (err) {
+    console.warn('IndexedDB delete setting error:', err);
   }
 }
 

@@ -21,6 +21,9 @@ import {
   getAllPdfBooksFromIndexedDB,
   getPdfBookFromIndexedDB,
   deletePdfBookFromIndexedDB,
+  saveSettingToIndexedDB,
+  getSettingFromIndexedDB,
+  deleteSettingFromIndexedDB,
   base64ToBlobUrl,
 } from './utils/pdfStorage';
 import { PortraitReelCard } from './components/PortraitReelCard';
@@ -156,6 +159,9 @@ export default function App() {
   // Custom Logo and Header GIF
   const [customLogoUrl, setCustomLogoUrl] = useState<string>(DEFAULT_LOGO_URL);
   const [customHeaderGif, setCustomHeaderGif] = useState<string>(DEFAULT_HEADER_GIF);
+  const [headerGifUrlInput, setHeaderGifUrlInput] = useState<string>('');
+  const [isSavingHeaderGif, setIsSavingHeaderGif] = useState<boolean>(false);
+  const [gifUploadProgress, setGifUploadProgress] = useState<number | null>(null);
 
   const [searchLog, setSearchLog] = useState('');
   const [toastMessage, setToastMessage] = useState('');
@@ -256,6 +262,12 @@ export default function App() {
   const changePage = (page: 'home' | 'gizi' | 'kms' | 'mpasi' | 'admin') => {
     setCurrentPage(page);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (typeof (window as any).gtag === 'function') {
+      (window as any).gtag('config', 'G-MFY36D936G', {
+        page_path: `/${page === 'home' ? '' : page}`,
+        page_title: `Si Bunda - ${page.toUpperCase()}`,
+      });
+    }
   };
 
   // Initialization
@@ -279,12 +291,25 @@ export default function App() {
       localStorage.setItem('si_bunda_custom_logo', DEFAULT_LOGO_URL);
     }
 
+    let cloudSettingsReceived = false;
     const savedGif = localStorage.getItem('si_bunda_header_gif');
     if (savedGif && !savedGif.includes('imgix.net')) {
       setCustomHeaderGif(savedGif);
+      if (savedGif.startsWith('http')) {
+        setHeaderGifUrlInput(savedGif);
+      }
     } else {
       setCustomHeaderGif(DEFAULT_HEADER_GIF);
     }
+
+    getSettingFromIndexedDB('header_gif').then((cachedGif) => {
+      if (!cloudSettingsReceived && cachedGif && !cachedGif.includes('imgix.net')) {
+        setCustomHeaderGif(cachedGif);
+        if (cachedGif.startsWith('http')) {
+          setHeaderGifUrlInput(cachedGif);
+        }
+      }
+    });
 
     const savedWa = localStorage.getItem('si_bunda_wa');
     if (savedWa && savedWa !== '6281234567890') {
@@ -371,6 +396,7 @@ export default function App() {
     });
 
     const unsubSettings = subscribeToSettings((settings) => {
+      cloudSettingsReceived = true;
       if (settings.googleSheetWebhook) {
         setGoogleSheetWebhook(settings.googleSheetWebhook);
         localStorage.setItem('si_bunda_webhook', settings.googleSheetWebhook);
@@ -381,11 +407,25 @@ export default function App() {
       }
       if (settings.headerGifUrl && !settings.headerGifUrl.includes('imgix.net')) {
         setCustomHeaderGif(settings.headerGifUrl);
-        localStorage.setItem('si_bunda_header_gif', settings.headerGifUrl);
+        if (settings.headerGifUrl.startsWith('http')) {
+          setHeaderGifUrlInput(settings.headerGifUrl);
+        } else {
+          setHeaderGifUrlInput('');
+        }
+        saveSettingToIndexedDB('header_gif', settings.headerGifUrl);
+        try {
+          if (settings.headerGifUrl.length < 200000) {
+            localStorage.setItem('si_bunda_header_gif', settings.headerGifUrl);
+          } else {
+            localStorage.removeItem('si_bunda_header_gif');
+          }
+        } catch {}
       }
       if (settings.customLogoUrl) {
         setCustomLogoUrl(settings.customLogoUrl);
-        localStorage.setItem('si_bunda_custom_logo', settings.customLogoUrl);
+        try {
+          localStorage.setItem('si_bunda_custom_logo', settings.customLogoUrl);
+        } catch {}
       }
     });
 
@@ -573,51 +613,94 @@ export default function App() {
   const handleSaveHeaderGif = async (newGif: string) => {
     const trimmed = newGif.trim();
     if (!trimmed) return;
+    setIsSavingHeaderGif(true);
+    setGifUploadProgress(5);
     setCustomHeaderGif(trimmed);
-    localStorage.setItem('si_bunda_header_gif', trimmed);
-    await dbSaveSettings({ headerGifUrl: trimmed });
-    showToast('Header GIF berhasil diperbarui & disinkronkan ke seluruh pengguna!');
+    if (trimmed.startsWith('http')) {
+      setHeaderGifUrlInput(trimmed);
+    } else {
+      setHeaderGifUrlInput('');
+    }
+    await saveSettingToIndexedDB('header_gif', trimmed);
+    try {
+      if (trimmed.length < 200000) {
+        localStorage.setItem('si_bunda_header_gif', trimmed);
+      } else {
+        localStorage.removeItem('si_bunda_header_gif');
+      }
+    } catch {}
+
+    try {
+      await dbSaveSettings({ headerGifUrl: trimmed }, (pct) => setGifUploadProgress(pct));
+      showToast('Header GIF berhasil disimpan permanen & disinkronkan ke seluruh perangkat!');
+    } catch (err: any) {
+      console.error('Failed to sync header GIF to cloud:', err);
+      showToast('Gagal menyimpan GIF ke Cloud! Periksa koneksi internet Anda.');
+    } finally {
+      setIsSavingHeaderGif(false);
+      setGifUploadProgress(null);
+    }
   };
 
   const handleHeaderGifUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
-      alert('File harus berupa animasi GIF atau gambar!');
+      showToast('File harus berupa animasi GIF atau gambar!');
       return;
     }
 
-    if (file.size > 8 * 1024 * 1024) {
-      alert('Ukuran file maksimal 8 MB!');
+    if (file.size > 6 * 1024 * 1024) {
+      showToast('Ukuran file maksimal 6 MB agar cepat dimuat oleh semua pengguna!');
       return;
     }
+
+    setIsSavingHeaderGif(true);
+    setGifUploadProgress(2);
 
     const reader = new FileReader();
     reader.onload = async (event) => {
       const base64 = event.target?.result as string;
       if (base64) {
-        setCustomHeaderGif(base64);
-        localStorage.setItem('si_bunda_header_gif', base64);
-        await dbSaveSettings({ headerGifUrl: base64 });
-        showToast('Animasi GIF header berhasil diunggah & aktif!');
+        await handleSaveHeaderGif(base64);
+      } else {
+        setIsSavingHeaderGif(false);
+        setGifUploadProgress(null);
       }
+    };
+    reader.onerror = () => {
+      setIsSavingHeaderGif(false);
+      setGifUploadProgress(null);
+      showToast('Gagal membaca file GIF.');
     };
     reader.readAsDataURL(file);
   };
 
   const handleResetHeaderGif = async () => {
+    setIsSavingHeaderGif(true);
     setCustomHeaderGif(DEFAULT_HEADER_GIF);
-    localStorage.removeItem('si_bunda_header_gif');
-    await dbSaveSettings({ headerGifUrl: DEFAULT_HEADER_GIF });
-    showToast('Header GIF dikembalikan ke animasi ceria standar.');
+    setHeaderGifUrlInput(DEFAULT_HEADER_GIF);
+    await deleteSettingFromIndexedDB('header_gif');
+    try {
+      localStorage.removeItem('si_bunda_header_gif');
+    } catch {}
+    try {
+      await dbSaveSettings({ headerGifUrl: DEFAULT_HEADER_GIF });
+      showToast('Header GIF dikembalikan ke animasi standar & disinkronkan ke seluruh perangkat.');
+    } catch (err) {
+      console.error('Reset header GIF cloud error:', err);
+      showToast('Gagal mereset GIF di Cloud.');
+    } finally {
+      setIsSavingHeaderGif(false);
+    }
   };
 
   const editHeaderGif = () => {
-    const newGif = prompt('Masukkan URL Gambar / Animated GIF Header Baru (1280x720):', customHeaderGif);
-    if (newGif !== null && newGif.trim()) {
-      handleSaveHeaderGif(newGif.trim());
-    }
+    setCurrentPage('admin');
+    setAdminTab('branding');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   // WhatsApp Contact Management
@@ -1259,12 +1342,16 @@ export default function App() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
         <div className="relative w-full bg-gradient-to-r from-pink-200 via-purple-100 to-teal-100 rounded-3xl overflow-hidden shadow-md border-4 border-white aspect-[16/9] max-h-[220px] sm:max-h-[320px] md:max-h-[380px] flex items-center justify-center group">
           <img
+            key={customHeaderGif || DEFAULT_HEADER_GIF}
             className="w-full h-full object-cover"
-            loading="lazy"
             alt="Si Bunda Banner Animasi"
             src={customHeaderGif || DEFAULT_HEADER_GIF}
             onError={(e) => {
-              (e.target as HTMLImageElement).src = FALLBACK_HEADER_BANNER;
+              const img = e.currentTarget;
+              if (!img.dataset.fallbackApplied) {
+                img.dataset.fallbackApplied = '1';
+                img.src = FALLBACK_HEADER_BANNER;
+              }
             }}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent flex items-end p-4 sm:p-8">
@@ -2312,28 +2399,58 @@ export default function App() {
                         <i className="fa-solid fa-photo-film"></i>
                         <h4>Banner Animasi GIF Header (1280x720)</h4>
                       </div>
-                      <span className="text-[10px] bg-purple-50 text-purple-700 border border-purple-200 font-mono px-2 py-0.5 rounded">
-                        Rasio 16:9
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono px-2 py-0.5 rounded">
+                          Cloud Sync Aktif
+                        </span>
+                        <span className="text-[10px] bg-purple-50 text-purple-700 border border-purple-200 font-mono px-2 py-0.5 rounded">
+                          Rasio 16:9
+                        </span>
+                      </div>
                     </div>
                     <p className="text-xs text-gray-500 leading-relaxed">
-                      Unggah file animasi GIF langsung atau masukkan URL banner untuk ditampilkan di bagian atas seluruh halaman.
+                      Unggah file animasi GIF/gambar (maks. 6 MB) atau masukkan URL banner. Perubahan otomatis tersimpan permanen di cloud dan langsung terlihat di semua perangkat.
                     </p>
 
                     {/* Pratinjau Langsung GIF */}
                     <div className="relative w-full aspect-[16/9] max-h-40 rounded-2xl overflow-hidden border-2 border-purple-100 bg-gray-900 shadow-inner flex items-center justify-center">
                       <img
+                        key={customHeaderGif || DEFAULT_HEADER_GIF}
                         src={customHeaderGif || DEFAULT_HEADER_GIF}
                         alt="Pratinjau Animasi GIF"
                         className="w-full h-full object-cover"
                         onError={(e) => {
-                          (e.target as HTMLImageElement).src = FALLBACK_HEADER_BANNER;
+                          const img = e.currentTarget;
+                          if (!img.dataset.fallbackApplied) {
+                            img.dataset.fallbackApplied = '1';
+                            img.src = FALLBACK_HEADER_BANNER;
+                          }
                         }}
                       />
                       <div className="absolute bottom-2 left-2 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded backdrop-blur-xs font-mono">
                         Pratinjau Aktif
                       </div>
                     </div>
+
+                    {isSavingHeaderGif && (
+                      <div className="bg-purple-50 border border-purple-200 rounded-xl p-3 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs font-bold text-purple-700">
+                          <span className="flex items-center gap-1.5">
+                            <i className="fa-solid fa-spinner fa-spin"></i>
+                            Menyimpan & menyinkronkan ke Cloud...
+                          </span>
+                          {gifUploadProgress !== null && <span>{gifUploadProgress}%</span>}
+                        </div>
+                        {gifUploadProgress !== null && (
+                          <div className="w-full bg-purple-100 rounded-full h-1.5 overflow-hidden">
+                            <div
+                              className="bg-purple-600 h-full transition-all duration-200"
+                              style={{ width: `${gifUploadProgress}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <input
                       type="file"
@@ -2346,17 +2463,19 @@ export default function App() {
                     <div className="flex flex-wrap gap-2 pt-1">
                       <button
                         type="button"
+                        disabled={isSavingHeaderGif}
                         onClick={() => headerGifFileInputRef.current?.click()}
-                        className="bg-purple-600 hover:bg-purple-700 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 transition shadow"
+                        className="bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 transition shadow"
                       >
                         <i className="fa-solid fa-cloud-arrow-up"></i>
-                        <span>Unggah File GIF / Gambar Baru</span>
+                        <span>{isSavingHeaderGif ? 'Mengunggah...' : 'Unggah File GIF / Gambar Baru'}</span>
                       </button>
 
                       <button
                         type="button"
+                        disabled={isSavingHeaderGif}
                         onClick={handleResetHeaderGif}
-                        className="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold px-3 py-2 rounded-xl text-xs transition"
+                        className="bg-gray-100 hover:bg-gray-200 disabled:opacity-60 text-gray-700 font-bold px-3 py-2 rounded-xl text-xs transition"
                         title="Kembalikan ke animasi default"
                       >
                         Reset ke Standar
@@ -2368,15 +2487,16 @@ export default function App() {
                       <div className="flex gap-2">
                         <input
                           type="url"
-                          value={customHeaderGif}
-                          onChange={(e) => setCustomHeaderGif(e.target.value)}
+                          value={headerGifUrlInput}
+                          onChange={(e) => setHeaderGifUrlInput(e.target.value)}
                           placeholder="https://...link-gif-anda.gif"
                           className="flex-grow text-xs p-2.5 rounded-xl border border-gray-300 focus:ring-2 focus:ring-purple-500 outline-none"
                         />
                         <button
                           type="button"
-                          onClick={() => handleSaveHeaderGif(customHeaderGif)}
-                          className="bg-purple-600 hover:bg-purple-700 text-white font-bold px-4 py-2 rounded-xl text-xs transition whitespace-nowrap shadow"
+                          disabled={isSavingHeaderGif || !headerGifUrlInput.trim()}
+                          onClick={() => handleSaveHeaderGif(headerGifUrlInput)}
+                          className="bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white font-bold px-4 py-2 rounded-xl text-xs transition whitespace-nowrap shadow"
                         >
                           Simpan URL
                         </button>
