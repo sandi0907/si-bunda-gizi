@@ -1,9 +1,14 @@
+import headerBannerImg from './si_bunda_header_1791350849800.jpg';
+import giziSehatCardImg from './gizi_balita_kartun_1796011718230.jpg';
+import kmsGuideCardImg from './panduan_kms_kartun_1796011718719.jpg';
+import mpasiRecipeCardImg from './resep_mpasi_kartun_1796011718917.jpg';
+
 // Export generated visual assets for Si Bunda
 export const ASSETS = {
-  headerBanner: '/src/assets/images/si_bunda_header_1791350849800.jpg',
-  giziSehatCard: '/src/assets/images/gizi_sehat_card_1791350865658.jpg',
-  kmsGuideCard: '/src/assets/images/kms_guide_card_1791350878324.jpg',
-  mpasiRecipeCard: '/src/assets/images/mpasi_recipe_card_1791350897486.jpg',
+  headerBanner: headerBannerImg,
+  giziSehatCard: giziSehatCardImg,
+  kmsGuideCard: kmsGuideCardImg,
+  mpasiRecipeCard: mpasiRecipeCardImg,
   // Curated friendly fallback animations/gifs
-  animatedHeaderFallback: 'https://images.unsplash.com/photo-1544717305-2782549b5136?q=80&w=1280&auto=format&fit=crop',
+  animatedHeaderFallback: 'https://media.giphy.com/media/26AHONQ79FdWZhAI0/giphy.gif',
 };

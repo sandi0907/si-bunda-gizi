@@ -28,11 +28,12 @@ import {
 } from './utils/pdfStorage';
 import { PortraitReelCard } from './components/PortraitReelCard';
 import { PdfCanvasViewer } from './components/PdfCanvasViewer';
+import { ASSETS } from './assets/images';
 
 const DEFAULT_LOGO_URL = '/assets/aistudio/logo_eduzi_2507d203.png';
 const DEFAULT_WA_NUMBER = '+62 852-6877-6637';
 const DEFAULT_HEADER_GIF = 'https://media.giphy.com/media/26AHONQ79FdWZhAI0/giphy.gif';
-const FALLBACK_HEADER_BANNER = '/src/assets/images/si_bunda_header_1791350849800.jpg';
+const FALLBACK_HEADER_BANNER = ASSETS.headerBanner;
 
 interface UserData {
   nama: string;
@@ -1424,10 +1425,11 @@ export default function App() {
                 {/* Feature Card 1 */}
                 <div className="bg-white rounded-3xl p-6 shadow-sm border border-pink-100 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between group">
                   <div>
-                    <div className="w-full h-44 bg-[#FFF0F4] rounded-2xl mb-5 flex items-center justify-center p-4 overflow-hidden relative">
+                    <div className="w-full h-44 bg-[#FFF0F4] rounded-2xl mb-5 flex items-center justify-center p-2.5 overflow-hidden relative">
                       <img
-                        src="https://images.unsplash.com/photo-1584820927498-cfe5211fd8bf?auto=format&fit=crop&w=600&q=80"
-                        alt="Gizi Balita Ilustrasi"
+                        src={ASSETS.giziSehatCard}
+                        alt="Gizi Balita Ilustrasi Kartun"
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover rounded-xl group-hover:scale-105 transition-transform duration-500"
                       />
                       <span className="absolute top-3 left-3 bg-[#FF7B9C] text-white text-xs font-bold px-2.5 py-1 rounded-lg shadow-sm">
@@ -1453,10 +1455,11 @@ export default function App() {
                 {/* Feature Card 2 */}
                 <div className="bg-white rounded-3xl p-6 shadow-sm border border-teal-100 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between group">
                   <div>
-                    <div className="w-full h-44 bg-[#E6F9F7] rounded-2xl mb-5 flex items-center justify-center p-4 overflow-hidden relative">
+                    <div className="w-full h-44 bg-[#E6F9F7] rounded-2xl mb-5 flex items-center justify-center p-2.5 overflow-hidden relative">
                       <img
-                        src="https://images.unsplash.com/photo-1502086223501-7ea6ecd79368?auto=format&fit=crop&w=600&q=80"
-                        alt="Panduan KMS Ilustrasi"
+                        src={ASSETS.kmsGuideCard}
+                        alt="Panduan KMS Ilustrasi Kartun"
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover rounded-xl group-hover:scale-105 transition-transform duration-500"
                       />
                       <span className="absolute top-3 left-3 bg-[#2EC4B6] text-white text-xs font-bold px-2.5 py-1 rounded-lg shadow-sm">
@@ -1482,10 +1485,11 @@ export default function App() {
                 {/* Feature Card 3 */}
                 <div className="bg-white rounded-3xl p-6 shadow-sm border border-amber-100 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between group">
                   <div>
-                    <div className="w-full h-44 bg-amber-50 rounded-2xl mb-5 flex items-center justify-center p-4 overflow-hidden relative">
+                    <div className="w-full h-44 bg-amber-50 rounded-2xl mb-5 flex items-center justify-center p-2.5 overflow-hidden relative">
                       <img
-                        src="https://images.unsplash.com/photo-1576092768241-dec231879fc3?auto=format&fit=crop&w=600&q=80"
-                        alt="Resep MP ASI Ilustrasi"
+                        src={ASSETS.mpasiRecipeCard}
+                        alt="Resep MP ASI Ilustrasi Kartun"
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover rounded-xl group-hover:scale-105 transition-transform duration-500"
                       />
                       <span className="absolute top-3 left-3 bg-[#FF9F1C] text-white text-xs font-bold px-2.5 py-1 rounded-lg shadow-sm">
