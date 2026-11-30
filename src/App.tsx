@@ -264,7 +264,7 @@ export default function App() {
     setCurrentPage(page);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     if (typeof (window as any).gtag === 'function') {
-      (window as any).gtag('config', 'G-MFY36D936G', {
+      (window as any).gtag('event', 'page_view', {
         page_path: `/${page === 'home' ? '' : page}`,
         page_title: `Si Bunda - ${page.toUpperCase()}`,
       });
