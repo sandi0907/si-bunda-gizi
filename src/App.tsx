@@ -1162,7 +1162,7 @@ export default function App() {
             <nav className="hidden md:flex items-center gap-1 lg:gap-2">
               <button
                 onClick={() => changePage('home')}
-                className={`px-3.5 py-2 rounded-xl text-sm transition-all ${
+                className={`px-2.5 lg:px-3.5 py-2 rounded-xl text-xs lg:text-sm transition-all whitespace-nowrap ${
                   currentPage === 'home'
                     ? 'bg-[#FFF0F4] text-[#FF7B9C] font-extrabold shadow-sm'
                     : 'text-gray-600 hover:text-[#FF7B9C] font-bold'
@@ -1172,33 +1172,33 @@ export default function App() {
               </button>
               <button
                 onClick={() => changePage('gizi')}
-                className={`px-3.5 py-2 rounded-xl text-sm transition-all ${
+                className={`px-2.5 lg:px-3.5 py-2 rounded-xl text-xs lg:text-sm transition-all whitespace-nowrap ${
                   currentPage === 'gizi'
                     ? 'bg-[#FFF0F4] text-[#FF7B9C] font-extrabold shadow-sm'
                     : 'text-gray-600 hover:text-[#FF7B9C] font-bold'
                 }`}
               >
-                <i className="fa-solid fa-bowl-food mr-1.5"></i> Gizi Balita
+                <i className="fa-solid fa-bowl-food mr-1.5"></i> Video Gizi Balita
               </button>
               <button
                 onClick={() => changePage('kms')}
-                className={`px-3.5 py-2 rounded-xl text-sm transition-all ${
+                className={`px-2.5 lg:px-3.5 py-2 rounded-xl text-xs lg:text-sm transition-all whitespace-nowrap ${
                   currentPage === 'kms'
                     ? 'bg-[#E6F9F7] text-[#2EC4B6] font-extrabold shadow-sm'
                     : 'text-gray-600 hover:text-[#2EC4B6] font-bold'
                 }`}
               >
-                <i className="fa-solid fa-chart-line mr-1.5"></i> Panduan KMS
+                <i className="fa-solid fa-chart-line mr-1.5"></i> Video Panduan KMS
               </button>
               <button
                 onClick={() => changePage('mpasi')}
-                className={`px-3.5 py-2 rounded-xl text-sm transition-all ${
+                className={`px-2.5 lg:px-3.5 py-2 rounded-xl text-xs lg:text-sm transition-all whitespace-nowrap ${
                   currentPage === 'mpasi'
                     ? 'bg-amber-100 text-amber-700 font-extrabold shadow-sm'
                     : 'text-gray-600 hover:text-amber-600 font-bold'
                 }`}
               >
-                <i className="fa-solid fa-book-open-reader mr-1.5"></i> Resep MP ASI
+                <i className="fa-solid fa-book-open-reader mr-1.5"></i> Buku Resep MP ASI
               </button>
             </nav>
 
@@ -1289,7 +1289,7 @@ export default function App() {
                 currentPage === 'gizi' ? 'bg-[#FFF0F4] text-[#FF7B9C] font-bold' : 'text-gray-700'
               }`}
             >
-              <i className="fa-solid fa-bowl-food w-5 text-center"></i> Gizi Balita
+              <i className="fa-solid fa-bowl-food w-5 text-center"></i> Video Gizi Balita
             </button>
             <button
               onClick={() => {
@@ -1300,7 +1300,7 @@ export default function App() {
                 currentPage === 'kms' ? 'bg-[#FFF0F4] text-[#FF7B9C] font-bold' : 'text-gray-700'
               }`}
             >
-              <i className="fa-solid fa-chart-line w-5 text-center"></i> Panduan KMS
+              <i className="fa-solid fa-chart-line w-5 text-center"></i> Video Panduan KMS
             </button>
             <button
               onClick={() => {
@@ -1311,7 +1311,7 @@ export default function App() {
                 currentPage === 'mpasi' ? 'bg-[#FFF0F4] text-[#FF7B9C] font-bold' : 'text-gray-700'
               }`}
             >
-              <i className="fa-solid fa-book-open-reader w-5 text-center"></i> Resep MP ASI
+              <i className="fa-solid fa-book-open-reader w-5 text-center"></i> Buku Resep MP ASI
             </button>
 
             {isAdmin ? (
@@ -1551,10 +1551,10 @@ export default function App() {
                   Home
                 </button>
                 <span>/</span>
-                <span>Gizi Balita</span>
+                <span>Video Gizi Balita</span>
               </div>
               <h2 className="text-2xl sm:text-3xl font-black text-[#FF7B9C] mb-3 flex items-center gap-2">
-                <i className="fa-solid fa-bowl-food"></i> Gizi Balita untuk Si Kecil
+                <i className="fa-solid fa-bowl-food"></i> Video Gizi Balita untuk Si Kecil
               </h2>
               <div className="bg-[#FFF0F4] p-4 sm:p-6 rounded-2xl border-l-4 border-[#FF7B9C] text-gray-700 space-y-2">
                 <h3 className="font-extrabold text-base sm:text-lg text-pink-700">
@@ -1563,6 +1563,44 @@ export default function App() {
                 <p className="text-xs sm:text-sm leading-relaxed">
                   Pahami pentingnya pemberian makanan yang tepat dan pola pengasuhan saat makan untuk mendukung terpenuhinya kebutuhan gizi anak. Yuk, simak penjelasan video berikut untuk mendapatkan informasi bermanfaat dalam mendukung tumbuh kembang si kecil.
                 </p>
+              </div>
+
+              {/* Instruksi Penggunaan */}
+              <div className="mt-5 bg-pink-50/70 border border-pink-200/80 rounded-2xl p-4 sm:p-5">
+                <h4 className="font-extrabold text-sm text-pink-800 flex items-center gap-2 mb-3">
+                  <i className="fa-solid fa-circle-info text-[#FF7B9C]"></i>
+                  <span>Petunjuk Penggunaan</span>
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs text-gray-700">
+                  <div className="bg-white rounded-xl p-3 border border-pink-100 flex items-start gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-[#FF7B9C] text-white font-black text-[11px] flex items-center justify-center shrink-0">1</span>
+                    <div>
+                      <p className="font-extrabold text-gray-800 mb-0.5">Pilih Video</p>
+                      <p className="leading-relaxed text-gray-600">Gulir ke bawah untuk melihat pilihan topik video gizi dan pengasuhan balita.</p>
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl p-3 border border-pink-100 flex items-start gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-[#FF7B9C] text-white font-black text-[11px] flex items-center justify-center shrink-0">2</span>
+                    <div>
+                      <p className="font-extrabold text-gray-800 mb-0.5">Tekan Play</p>
+                      <p className="leading-relaxed text-gray-600">Ketuk tombol putar (<i className="fa-solid fa-play text-[10px] text-[#FF7B9C]"></i>) atau judul video untuk mulai menonton.</p>
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl p-3 border border-pink-100 flex items-start gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-[#FF7B9C] text-white font-black text-[11px] flex items-center justify-center shrink-0">3</span>
+                    <div>
+                      <p className="font-extrabold text-gray-800 mb-0.5">Atur Pemutar</p>
+                      <p className="leading-relaxed text-gray-600">Gunakan kontrol di dalam video untuk jeda, atur suara, atau mode layar penuh.</p>
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl p-3 border border-pink-100 flex items-start gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-[#FF7B9C] text-white font-black text-[11px] flex items-center justify-center shrink-0">4</span>
+                    <div>
+                      <p className="font-extrabold text-gray-800 mb-0.5">Ganti Video</p>
+                      <p className="leading-relaxed text-gray-600">Tekan tombol <strong>Tutup (×)</strong> di kanan atas video jika ingin beralih ke video lain.</p>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1632,10 +1670,10 @@ export default function App() {
                   Home
                 </button>
                 <span>/</span>
-                <span>Panduan KMS</span>
+                <span>Video Panduan KMS</span>
               </div>
               <h2 className="text-2xl sm:text-3xl font-black text-[#2EC4B6] mb-3 flex items-center gap-2">
-                <i className="fa-solid fa-chart-line"></i> Panduan Kartu Menuju Sehat (KMS)
+                <i className="fa-solid fa-chart-line"></i> Video Panduan Kartu Menuju Sehat (KMS)
               </h2>
               <div className="bg-[#E6F9F7] p-4 sm:p-6 rounded-2xl border-l-4 border-[#2EC4B6] text-gray-700 space-y-2">
                 <h3 className="font-extrabold text-base sm:text-lg text-teal-800">
@@ -1644,6 +1682,44 @@ export default function App() {
                 <p className="text-xs sm:text-sm leading-relaxed">
                   Kartu Menuju Sehat (KMS) adalah alat penting untuk memantau pertumbuhan balita setiap bulan. Pelajari cara membaca grafik berat badan anak, memahami sinyal penimbangan (N1/N2/T), serta tindakan tepat yang perlu dilakukan Ibu melalui video panduan berikut.
                 </p>
+              </div>
+
+              {/* Instruksi Penggunaan */}
+              <div className="mt-5 bg-teal-50/70 border border-teal-200/80 rounded-2xl p-4 sm:p-5">
+                <h4 className="font-extrabold text-sm text-teal-800 flex items-center gap-2 mb-3">
+                  <i className="fa-solid fa-circle-info text-[#2EC4B6]"></i>
+                  <span>Petunjuk Penggunaan</span>
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs text-gray-700">
+                  <div className="bg-white rounded-xl p-3 border border-teal-100 flex items-start gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-[#2EC4B6] text-white font-black text-[11px] flex items-center justify-center shrink-0">1</span>
+                    <div>
+                      <p className="font-extrabold text-gray-800 mb-0.5">Pilih Video</p>
+                      <p className="leading-relaxed text-gray-600">Gulir ke bawah untuk melihat pilihan topik video panduan KMS.</p>
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl p-3 border border-teal-100 flex items-start gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-[#2EC4B6] text-white font-black text-[11px] flex items-center justify-center shrink-0">2</span>
+                    <div>
+                      <p className="font-extrabold text-gray-800 mb-0.5">Tekan Play</p>
+                      <p className="leading-relaxed text-gray-600">Ketuk tombol putar (<i className="fa-solid fa-play text-[10px] text-[#2EC4B6]"></i>) atau judul video untuk mulai menonton.</p>
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl p-3 border border-teal-100 flex items-start gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-[#2EC4B6] text-white font-black text-[11px] flex items-center justify-center shrink-0">3</span>
+                    <div>
+                      <p className="font-extrabold text-gray-800 mb-0.5">Atur Pemutar</p>
+                      <p className="leading-relaxed text-gray-600">Gunakan kontrol di dalam video untuk jeda, atur suara, atau mode layar penuh.</p>
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl p-3 border border-teal-100 flex items-start gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-[#2EC4B6] text-white font-black text-[11px] flex items-center justify-center shrink-0">4</span>
+                    <div>
+                      <p className="font-extrabold text-gray-800 mb-0.5">Ganti Video</p>
+                      <p className="leading-relaxed text-gray-600">Tekan tombol <strong>Tutup (×)</strong> di kanan atas video jika ingin beralih ke video lain.</p>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1713,11 +1789,11 @@ export default function App() {
                   Home
                 </button>
                 <span>/</span>
-                <span>Resep MP ASI</span>
+                <span>Buku Resep MP ASI</span>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                 <h2 className="text-2xl sm:text-3xl font-black text-[#FF9F1C] flex items-center gap-2">
-                  <i className="fa-solid fa-book-open-reader"></i> Resep MP ASI Bergizi
+                  <i className="fa-solid fa-book-open-reader"></i> Buku Resep MP ASI Bergizi
                 </h2>
                 {isAdmin && (
                   <button
@@ -1736,6 +1812,44 @@ export default function App() {
                 <p className="text-xs sm:text-sm leading-relaxed">
                   Temukan berbagai variasi resep Makanan Pendamping ASI yang disesuaikan dengan tahapan usia balita (6–24 bulan). Buku resep disajikan dalam format buku dokumen interaktif di bawah ini yang dapat dibaca per halaman secara berurutan atau diunduh langsung dalam bentuk file PDF.
                 </p>
+              </div>
+
+              {/* Instruksi Penggunaan */}
+              <div className="mt-5 bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4 sm:p-5">
+                <h4 className="font-extrabold text-sm text-amber-800 flex items-center gap-2 mb-3">
+                  <i className="fa-solid fa-circle-info text-[#FF9F1C]"></i>
+                  <span>Petunjuk Penggunaan</span>
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs text-gray-700">
+                  <div className="bg-white rounded-xl p-3 border border-amber-100 flex items-start gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-[#FF9F1C] text-white font-black text-[11px] flex items-center justify-center shrink-0">1</span>
+                    <div>
+                      <p className="font-extrabold text-gray-800 mb-0.5">Pilih Buku Resep</p>
+                      <p className="leading-relaxed text-gray-600">Klik tombol <strong>Buka Resep</strong> pada kartu buku sesuai usia si kecil untuk memuat isinya.</p>
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl p-3 border border-amber-100 flex items-start gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-[#FF9F1C] text-white font-black text-[11px] flex items-center justify-center shrink-0">2</span>
+                    <div>
+                      <p className="font-extrabold text-gray-800 mb-0.5">Navigasi Halaman</p>
+                      <p className="leading-relaxed text-gray-600">Tekan panah <strong>&lt; / &gt;</strong> untuk ganti halaman, atau pilih <strong>Semua Halaman</strong> untuk gulir ke bawah.</p>
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl p-3 border border-amber-100 flex items-start gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-[#FF9F1C] text-white font-black text-[11px] flex items-center justify-center shrink-0">3</span>
+                    <div>
+                      <p className="font-extrabold text-gray-800 mb-0.5">Zoom & Layar Penuh</p>
+                      <p className="leading-relaxed text-gray-600">Gunakan tombol <strong>+ / −</strong> (atau <strong>Auto</strong>) dan ikon layar penuh (<i className="fa-solid fa-expand text-[10px] text-amber-600"></i>) agar nyaman dibaca.</p>
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl p-3 border border-amber-100 flex items-start gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-[#FF9F1C] text-white font-black text-[11px] flex items-center justify-center shrink-0">4</span>
+                    <div>
+                      <p className="font-extrabold text-gray-800 mb-0.5">Unduh PDF</p>
+                      <p className="leading-relaxed text-gray-600">Klik tombol <strong>Unduh</strong> atau ikon (<i className="fa-solid fa-download text-[10px] text-amber-600"></i>) untuk menyimpan buku resep ke perangkat Bunda.</p>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
