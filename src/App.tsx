@@ -29,6 +29,12 @@ import {
 import { PortraitReelCard } from './components/PortraitReelCard';
 import { PdfCanvasViewer } from './components/PdfCanvasViewer';
 import { ASSETS } from './assets/images';
+import {
+  isExternalHttpUrl,
+  isGoogleDriveUrl,
+  getGoogleDrivePreviewUrl,
+  getGoogleDriveDownloadUrl,
+} from './utils/googleDrive';
 
 const DEFAULT_LOGO_URL = '/assets/aistudio/logo_eduzi_2507d203.png';
 const DEFAULT_WA_NUMBER = '+62 852-6877-6637';
@@ -78,6 +84,7 @@ interface PdfBook {
   fileSize?: string;
   uploadedAt?: string;
   ageCategory?: string;
+  docType?: 'resep' | 'materi';
   pages: RecipePage[];
   hasCloudPdf?: boolean;
   chunkCount?: number;
@@ -232,6 +239,7 @@ export default function App() {
   const [editingPdfBook, setEditingPdfBook] = useState<{
     id: string;
     title: string;
+    docType: 'resep' | 'materi';
     ageCategory: string;
     fileName: string;
     fileSize?: string;
@@ -241,6 +249,7 @@ export default function App() {
   }>({
     id: '',
     title: '',
+    docType: 'resep',
     ageCategory: '6 - 8 Bulan',
     fileName: '',
     fileSize: '',
@@ -491,6 +500,7 @@ export default function App() {
   useEffect(() => {
     if (
       selectedPdf &&
+      !isExternalHttpUrl(selectedPdf.pdfFileUrl) &&
       (!selectedPdf.pdfFileUrl || selectedPdf.pdfFileUrl.length < 100) &&
       selectedPdf.hasCloudPdf &&
       cloudLoadingBookId !== selectedPdf.id
@@ -776,6 +786,7 @@ export default function App() {
       setEditingPdfBook({
         id: bookToEdit.id,
         title: bookToEdit.title,
+        docType: bookToEdit.docType === 'materi' ? 'materi' : 'resep',
         ageCategory: bookToEdit.ageCategory || '6 - 8 Bulan',
         fileName: bookToEdit.fileName || '',
         fileSize: bookToEdit.fileSize || '',
@@ -787,6 +798,7 @@ export default function App() {
       setEditingPdfBook({
         id: '',
         title: '',
+        docType: 'resep',
         ageCategory: '6 - 8 Bulan',
         fileName: '',
         fileSize: '',
@@ -832,15 +844,23 @@ export default function App() {
     e.preventDefault();
     if (!editingPdfBook.title.trim()) return;
 
+    const rawUrl = (editingPdfBook.pdfFileUrl || '').trim();
+    const isDriveLink = isGoogleDriveUrl(rawUrl);
+    const normalizedPdfUrl = isDriveLink ? getGoogleDrivePreviewUrl(rawUrl) || rawUrl : rawUrl;
+    const normalizedDownloadUrl = isDriveLink
+      ? getGoogleDriveDownloadUrl(rawUrl) || rawUrl
+      : rawUrl || '#';
+
     const bookId = editingPdfBook.id || `pdf-${Date.now()}`;
     const newBook: PdfBook = {
       id: bookId,
       title: editingPdfBook.title.trim(),
+      docType: editingPdfBook.docType === 'materi' ? 'materi' : 'resep',
       ageCategory: editingPdfBook.ageCategory,
       fileName: editingPdfBook.fileName || `${editingPdfBook.title}.pdf`,
-      fileSize: editingPdfBook.fileSize || 'Dokumen PDF',
-      pdfFileUrl: editingPdfBook.pdfFileUrl,
-      downloadUrl: editingPdfBook.pdfFileUrl || '#',
+      fileSize: isDriveLink ? 'Google Drive' : editingPdfBook.fileSize || 'Dokumen PDF',
+      pdfFileUrl: normalizedPdfUrl,
+      downloadUrl: normalizedDownloadUrl,
       uploadedAt: new Date().toLocaleDateString('id-ID', { dateStyle: 'medium' }),
       pages: [
         {
@@ -933,6 +953,9 @@ export default function App() {
 
   // Helper to ensure PDF data URL is loaded (fetches chunks from Firestore on demand if needed)
   const ensurePdfLoaded = async (book: PdfBook): Promise<string | null> => {
+    if (isExternalHttpUrl(book.pdfFileUrl)) {
+      return book.pdfFileUrl!;
+    }
     if (book.pdfFileUrl && book.pdfFileUrl.length > 100 && !book.pdfFileUrl.startsWith('#')) {
       return book.pdfFileUrl;
     }
@@ -940,7 +963,11 @@ export default function App() {
     // 1. Check local IndexedDB cache first
     try {
       const cached = await getPdfBookFromIndexedDB(book.id);
-      if (cached && cached.pdfFileUrl && cached.pdfFileUrl.length > 100) {
+      if (
+        cached &&
+        cached.pdfFileUrl &&
+        (isExternalHttpUrl(cached.pdfFileUrl) || cached.pdfFileUrl.length > 100)
+      ) {
         setPdfBooks((prev) =>
           prev.map((b) => (b.id === book.id ? { ...b, pdfFileUrl: cached.pdfFileUrl } : b))
         );
@@ -972,15 +999,32 @@ export default function App() {
     return null;
   };
 
+  // Helper to open external download link via anchor tag
+  const triggerExternalLink = (url: string) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
   // Download PDF File Helper
   const downloadPdfFile = async (book: PdfBook | null) => {
     if (!book) return;
     let fileUrl = book.pdfFileUrl;
-    if (!fileUrl || fileUrl.length < 100) {
+    if (!isExternalHttpUrl(fileUrl) && (!fileUrl || fileUrl.length < 100)) {
       fileUrl = (await ensurePdfLoaded(book)) || undefined;
     }
 
-    if (fileUrl && fileUrl.startsWith('data:')) {
+    const driveDownloadUrl =
+      getGoogleDriveDownloadUrl(fileUrl) || getGoogleDriveDownloadUrl(book.downloadUrl);
+
+    if (driveDownloadUrl) {
+      triggerExternalLink(driveDownloadUrl);
+      showToast(`Membuka unduhan Google Drive untuk ${book.title}...`);
+    } else if (fileUrl && fileUrl.startsWith('data:')) {
       const a = document.createElement('a');
       a.href = fileUrl;
       a.download = book.fileName || `${book.title}.pdf`;
@@ -988,8 +1032,10 @@ export default function App() {
       a.click();
       document.body.removeChild(a);
       showToast(`Mengunduh file ${book.fileName || book.title}...`);
+    } else if (isExternalHttpUrl(fileUrl)) {
+      triggerExternalLink(fileUrl!);
     } else if (book.downloadUrl && book.downloadUrl !== '#') {
-      window.open(book.downloadUrl, '_blank');
+      triggerExternalLink(book.downloadUrl);
     } else {
       window.print();
     }
@@ -1384,6 +1430,53 @@ export default function App() {
         {/* PAGE 1: HOME PAGE */}
         {currentPage === 'home' && (
           <section className="space-y-12 animate-in fade-in duration-300">
+            {/* Pertumbuhan & Perkembangan Info Section (Layout: TEKS 1 full, TEKS 2 | TEKS 3 split, TEKS 4 full) */}
+            <div className="bg-white rounded-3xl p-5 sm:p-8 shadow-sm border border-pink-100/80 space-y-4 sm:space-y-5">
+              {/* TEKS 1 - Top Full Width */}
+              <div className="bg-[#FFF0F4] border border-pink-100 rounded-2xl p-5 sm:p-6 text-center">
+                <span className="inline-flex items-center gap-1.5 bg-white text-[#FF7B9C] text-[11px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full shadow-2xs mb-2.5">
+                  <i className="fa-solid fa-seedling"></i>
+                  <span>Kenali Tumbuh Kembang</span>
+                </span>
+                <p className="text-gray-800 text-sm sm:text-base md:text-lg font-extrabold leading-relaxed max-w-3xl mx-auto">
+                  Tumbuh kembang anak terdiri dari dua hal yang saling berkaitan, yaitu pertumbuhan dan perkembangan. Yuk, Bunda, kenali perbedaannya!
+                </p>
+              </div>
+
+              {/* TEKS 2 & TEKS 3 - Middle Two Columns */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                <div className="bg-[#E6F9F7] border border-teal-100 rounded-2xl p-5 sm:p-6 flex flex-col items-center text-center justify-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-[#2EC4B6] text-white flex items-center justify-center text-xl shadow-sm">
+                    <i className="fa-solid fa-ruler-vertical"></i>
+                  </div>
+                  <h4 className="text-base sm:text-lg font-black text-teal-800">Pertumbuhan</h4>
+                  <p className="text-gray-700 text-xs sm:text-sm leading-relaxed">
+                    Pertumbuhan adalah perubahan ukuran tubuh anak yang semakin besar. Pertumbuhan dapat dipantau dengan mengukur berat badan, panjang atau tinggi badan, dan lingkar kepala anak.
+                  </p>
+                </div>
+
+                <div className="bg-amber-50 border border-amber-100 rounded-2xl p-5 sm:p-6 flex flex-col items-center text-center justify-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-[#FF9F1C] text-white flex items-center justify-center text-xl shadow-sm">
+                    <i className="fa-solid fa-child-reaching"></i>
+                  </div>
+                  <h4 className="text-base sm:text-lg font-black text-amber-800">Perkembangan</h4>
+                  <p className="text-gray-700 text-xs sm:text-sm leading-relaxed">
+                    Perkembangan adalah bertambahnya kemampuan dan keterampilan anak seiring bertambahnya usia.
+                  </p>
+                </div>
+              </div>
+
+              {/* TEKS 4 - Bottom Full Width */}
+              <div className="bg-gradient-to-r from-[#FFF0F4] via-purple-50/40 to-[#E6F9F7] border border-pink-100/90 rounded-2xl p-5 sm:p-6 text-center flex flex-col sm:flex-row items-center justify-center gap-3">
+                <span className="w-9 h-9 rounded-full bg-white text-[#FF7B9C] flex items-center justify-center shadow-2xs shrink-0 text-base">
+                  <i className="fa-solid fa-heart-circle-check"></i>
+                </span>
+                <p className="text-gray-700 text-xs sm:text-sm font-bold leading-relaxed max-w-3xl">
+                  Keduanya sama-sama penting untuk dipantau secara rutin agar Bunda dapat mengetahui apakah tumbuh kembang Si Kecil sesuai dengan usianya.
+                </p>
+              </div>
+            </div>
+
             <div className="bg-white rounded-3xl p-6 sm:p-10 shadow-sm border border-pink-100/80 text-center relative overflow-hidden">
               <div className="absolute -right-10 -bottom-10 w-40 h-40 bg-[#FFF0F4] rounded-full blur-2xl opacity-60"></div>
               <div className="absolute -left-10 -top-10 w-40 h-40 bg-[#E6F9F7] rounded-full blur-2xl opacity-60"></div>
@@ -1497,7 +1590,7 @@ export default function App() {
                       </span>
                     </div>
                     <h4 className="text-lg font-black text-gray-800 mb-2 group-hover:text-[#FF9F1C] transition-colors">
-                      Resep MP ASI Sehat
+                      Resep MPASI Bergizi Berbasis Pangan Lokal
                     </h4>
                     <p className="text-gray-600 text-xs sm:text-sm leading-relaxed mb-6">
                       Berisi Kumpulan Menu Resep MP-ASI setiap Usia berbasis pangan lokal yang ada di sekitar
@@ -1512,32 +1605,6 @@ export default function App() {
                   </button>
                 </div>
               </div>
-            </div>
-
-            {/* WhatsApp Contact Section */}
-            <div className="bg-gradient-to-r from-emerald-500 to-teal-600 rounded-3xl p-6 sm:p-10 text-white shadow-lg flex flex-col sm:flex-row items-center justify-between gap-6">
-              <div className="space-y-2 text-center sm:text-left">
-                <span className="bg-white/20 text-white text-xs font-extrabold px-3 py-1 rounded-full uppercase tracking-wider">
-                  Konsultasi Ahli Gizi
-                </span>
-                <h3 className="text-xl sm:text-3xl font-black">Butuh Konsultasi Gizi Langsung?</h3>
-                <p className="text-emerald-100 text-xs sm:text-sm max-w-xl">
-                  Ibu memiliki pertanyaan khusus mengenai tumbuh kembang atau pola makan si kecil? Klik tombol WhatsApp berikut untuk terhubung langsung dengan Ahli Gizi kami.
-                </p>
-              </div>
-              <a
-                href={`https://wa.me/${whatsappNumber.replace(/\D/g, '').replace(/^0/, '62')}?text=${encodeURIComponent(
-                  `Halo Ahli Gizi Si Bunda, saya Ibu ${userData.nama || ''} dari Kecamatan ${
-                    userData.kecamatan || ''
-                  } ingin berkonsultasi mengenai gizi balita saya.`
-                )}`}
-                target="_blank"
-                rel="noreferrer"
-                className="bg-white text-emerald-700 hover:bg-emerald-50 px-6 py-3.5 rounded-2xl font-black text-sm shadow-md hover:shadow-xl transition-all flex items-center gap-3 whitespace-nowrap group shrink-0"
-              >
-                <i className="fa-brands fa-whatsapp text-2xl sm:text-3xl text-emerald-500 group-hover:scale-110 transition-transform"></i>
-                <span className="font-extrabold text-sm sm:text-base text-emerald-800">Hubungi via WhatsApp</span>
-              </a>
             </div>
           </section>
         )}
@@ -1793,7 +1860,7 @@ export default function App() {
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                 <h2 className="text-2xl sm:text-3xl font-black text-[#FF9F1C] flex items-center gap-2">
-                  <i className="fa-solid fa-book-open-reader"></i> Buku Resep MP ASI Bergizi
+                  <i className="fa-solid fa-book-open-reader"></i> Buku Resep MPASI Bergizi Berbasis Pangan Lokal
                 </h2>
                 {isAdmin && (
                   <button
@@ -1824,8 +1891,8 @@ export default function App() {
                   <div className="bg-white rounded-xl p-3 border border-amber-100 flex items-start gap-2.5">
                     <span className="w-6 h-6 rounded-full bg-[#FF9F1C] text-white font-black text-[11px] flex items-center justify-center shrink-0">1</span>
                     <div>
-                      <p className="font-extrabold text-gray-800 mb-0.5">Pilih Buku Resep</p>
-                      <p className="leading-relaxed text-gray-600">Klik tombol <strong>Buka Resep</strong> pada kartu buku sesuai usia si kecil untuk memuat isinya.</p>
+                      <p className="font-extrabold text-gray-800 mb-0.5">Pilih Dokumen</p>
+                      <p className="leading-relaxed text-gray-600">Klik tombol <strong>Buka Resep</strong> atau <strong>Buka Materi</strong> pada kartu dokumen sesuai kebutuhan Bunda.</p>
                     </div>
                   </div>
                   <div className="bg-white rounded-xl p-3 border border-amber-100 flex items-start gap-2.5">
@@ -1907,18 +1974,34 @@ export default function App() {
                       }`}
                     >
                       <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="bg-amber-100 text-amber-900 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase tracking-wide">
-                            {book.ageCategory || 'MP-ASI'}
-                          </span>
-                          {book.pdfFileUrl || book.hasCloudPdf ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase tracking-wide ${
+                                book.docType === 'materi'
+                                  ? 'bg-sky-100 text-sky-800'
+                                  : 'bg-pink-100 text-pink-800'
+                              }`}
+                            >
+                              {book.docType === 'materi' ? 'Materi' : 'Resep'}
+                            </span>
+                            <span className="bg-amber-100 text-amber-900 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase tracking-wide">
+                              {book.ageCategory || 'MP-ASI'}
+                            </span>
+                          </div>
+                          {isGoogleDriveUrl(book.pdfFileUrl) || isGoogleDriveUrl(book.downloadUrl) ? (
+                            <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
+                              <i className="fa-brands fa-google-drive text-emerald-600"></i>
+                              <span>Google Drive PDF</span>
+                            </span>
+                          ) : book.pdfFileUrl || book.hasCloudPdf ? (
                             <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
                               <i className="fa-solid fa-cloud-arrow-down text-emerald-600"></i>
                               <span>File PDF Cloud ({book.fileSize || 'Tersedia'})</span>
                             </span>
                           ) : (
                             <span className="bg-gray-100 text-gray-600 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                              Resep Digital
+                              {book.docType === 'materi' ? 'Materi Digital' : 'Resep Digital'}
                             </span>
                           )}
                         </div>
@@ -1946,7 +2029,7 @@ export default function App() {
                           disabled={cloudLoadingBookId === book.id}
                           onClick={async () => {
                             setSelectedPdf(book);
-                            if (!book.pdfFileUrl || book.pdfFileUrl.length < 100) {
+                            if (!isExternalHttpUrl(book.pdfFileUrl) && (!book.pdfFileUrl || book.pdfFileUrl.length < 100)) {
                               await ensurePdfLoaded(book);
                             }
                             const readerElem = document.getElementById('mpasi-reader');
@@ -1957,7 +2040,9 @@ export default function App() {
                           className={`text-xs font-extrabold px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 ${
                             isSelected
                               ? 'bg-amber-500 text-white shadow-xs'
-                              : 'bg-amber-50 hover:bg-amber-100 text-amber-800'
+                              : book.docType === 'materi'
+                                ? 'bg-sky-50 hover:bg-sky-100 text-sky-800'
+                                : 'bg-amber-50 hover:bg-amber-100 text-amber-800'
                           }`}
                         >
                           {cloudLoadingBookId === book.id ? (
@@ -1967,8 +2052,14 @@ export default function App() {
                             </>
                           ) : (
                             <>
-                              <i className="fa-solid fa-book-open"></i>
-                              <span>{isSelected ? 'Sedang Dibaca' : 'Buka Resep'}</span>
+                              <i className={`fa-solid ${book.docType === 'materi' ? 'fa-file-lines' : 'fa-book-open'}`}></i>
+                              <span>
+                                {isSelected
+                                  ? 'Sedang Dibaca'
+                                  : book.docType === 'materi'
+                                    ? 'Buka Materi'
+                                    : 'Buka Resep'}
+                              </span>
                             </>
                           )}
                         </button>
@@ -2036,7 +2127,7 @@ export default function App() {
                     key={book.id}
                     onClick={async () => {
                       setSelectedPdf(book);
-                      if (!book.pdfFileUrl || book.pdfFileUrl.length < 100) {
+                      if (!isExternalHttpUrl(book.pdfFileUrl) && (!book.pdfFileUrl || book.pdfFileUrl.length < 100)) {
                         await ensurePdfLoaded(book);
                       }
                       const readerElem = document.getElementById('mpasi-reader');
@@ -2376,17 +2467,32 @@ export default function App() {
                         className="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm flex flex-col justify-between space-y-4 hover:border-amber-300 transition"
                       >
                         <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="bg-amber-100 text-amber-800 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase">
-                              {book.ageCategory || 'MP-ASI'}
-                            </span>
-                            {book.pdfFileUrl || book.hasCloudPdf ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase ${
+                                  book.docType === 'materi'
+                                    ? 'bg-sky-100 text-sky-800'
+                                    : 'bg-pink-100 text-pink-800'
+                                }`}
+                              >
+                                {book.docType === 'materi' ? 'Materi' : 'Resep'}
+                              </span>
+                              <span className="bg-amber-100 text-amber-800 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase">
+                                {book.ageCategory || 'MP-ASI'}
+                              </span>
+                            </div>
+                            {isGoogleDriveUrl(book.pdfFileUrl) || isGoogleDriveUrl(book.downloadUrl) ? (
+                              <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
+                                <i className="fa-brands fa-google-drive text-emerald-600"></i> Google Drive PDF
+                              </span>
+                            ) : book.pdfFileUrl || book.hasCloudPdf ? (
                               <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
                                 <i className="fa-solid fa-file-circle-check text-emerald-600"></i> File PDF Cloud
                               </span>
                             ) : (
                               <span className="bg-gray-100 text-gray-500 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                                Resep Digital
+                                {book.docType === 'materi' ? 'Materi Digital' : 'Resep Digital'}
                               </span>
                             )}
                           </div>
@@ -2686,6 +2792,34 @@ export default function App() {
               </div>
             )}
           </section>
+        )}
+
+        {/* Global WhatsApp Contact Section (shown at the bottom of every page except Admin Dashboard) */}
+        {currentPage !== 'admin' && (
+          <div className="mt-10 sm:mt-12 bg-gradient-to-r from-emerald-500 to-teal-600 rounded-3xl p-6 sm:p-10 text-white shadow-lg flex flex-col sm:flex-row items-center justify-between gap-6">
+            <div className="space-y-2 text-center sm:text-left">
+              <span className="bg-white/20 text-white text-xs font-extrabold px-3 py-1 rounded-full uppercase tracking-wider">
+                Konsultasi Ahli Gizi
+              </span>
+              <h3 className="text-xl sm:text-3xl font-black">Butuh Konsultasi Gizi Langsung?</h3>
+              <p className="text-emerald-100 text-xs sm:text-sm max-w-xl">
+                Ibu memiliki pertanyaan khusus mengenai tumbuh kembang atau pola makan si kecil? Klik tombol WhatsApp berikut untuk terhubung langsung dengan Ahli Gizi kami.
+              </p>
+            </div>
+            <a
+              href={`https://wa.me/${whatsappNumber.replace(/\D/g, '').replace(/^0/, '62')}?text=${encodeURIComponent(
+                `Halo Ahli Gizi Si Bunda, saya Ibu ${userData.nama || ''} dari Kecamatan ${
+                  userData.kecamatan || ''
+                } ingin berkonsultasi mengenai gizi balita saya.`
+              )}`}
+              target="_blank"
+              rel="noreferrer"
+              className="bg-white text-emerald-700 hover:bg-emerald-50 px-6 py-3.5 rounded-2xl font-black text-sm shadow-md hover:shadow-xl transition-all flex items-center gap-3 whitespace-nowrap group shrink-0"
+            >
+              <i className="fa-brands fa-whatsapp text-2xl sm:text-3xl text-emerald-500 group-hover:scale-110 transition-transform"></i>
+              <span className="font-extrabold text-sm sm:text-base text-emerald-800">Hubungi via WhatsApp</span>
+            </a>
+          </div>
         )}
       </main>
 
@@ -3051,7 +3185,7 @@ export default function App() {
 
             <form onSubmit={savePdfBookForm} className="space-y-4 text-xs">
               <div>
-                <label className="font-bold text-gray-700 block mb-1">Judul Buku / Kumpulan Resep *</label>
+                <label className="font-bold text-gray-700 block mb-1">Judul Buku / Dokumen *</label>
                 <input
                   type="text"
                   required
@@ -3060,6 +3194,55 @@ export default function App() {
                   placeholder="Contoh: Buku Resep MP-ASI Usia 12-23 Bulan Bergizi Tinggi"
                   className="w-full p-2.5 rounded-xl border border-gray-300 focus:ring-2 focus:ring-[#FF9F1C] outline-none"
                 />
+              </div>
+
+              <div>
+                <label className="font-bold text-gray-700 block mb-1.5">Jenis Dokumen PDF *</label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditingPdfBook({ ...editingPdfBook, docType: 'resep' })}
+                    className={`p-3 rounded-xl border-2 text-left transition flex items-center gap-2.5 ${
+                      editingPdfBook.docType === 'resep'
+                        ? 'border-[#FF9F1C] bg-amber-50 text-amber-900 shadow-xs'
+                        : 'border-gray-200 bg-white text-gray-600 hover:border-amber-200'
+                    }`}
+                  >
+                    <div
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        editingPdfBook.docType === 'resep' ? 'bg-[#FF9F1C] text-white' : 'bg-gray-100 text-gray-500'
+                      }`}
+                    >
+                      <i className="fa-solid fa-book-open"></i>
+                    </div>
+                    <div>
+                      <span className="font-extrabold block text-xs">Resep</span>
+                      <span className="text-[10px] opacity-80 block">Tombol: &quot;Buka Resep&quot;</span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setEditingPdfBook({ ...editingPdfBook, docType: 'materi' })}
+                    className={`p-3 rounded-xl border-2 text-left transition flex items-center gap-2.5 ${
+                      editingPdfBook.docType === 'materi'
+                        ? 'border-sky-500 bg-sky-50 text-sky-900 shadow-xs'
+                        : 'border-gray-200 bg-white text-gray-600 hover:border-sky-200'
+                    }`}
+                  >
+                    <div
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        editingPdfBook.docType === 'materi' ? 'bg-sky-500 text-white' : 'bg-gray-100 text-gray-500'
+                      }`}
+                    >
+                      <i className="fa-solid fa-file-lines"></i>
+                    </div>
+                    <div>
+                      <span className="font-extrabold block text-xs">Materi</span>
+                      <span className="text-[10px] opacity-80 block">Tombol: &quot;Buka Materi&quot;</span>
+                    </div>
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -3115,10 +3298,15 @@ export default function App() {
                 )}
               </div>
 
-              <div>
-                <label className="font-bold text-gray-700 block mb-1">
-                  Atau Masukkan Tautan PDF Eksternal (Opsional)
+              <div className="p-3.5 bg-emerald-50/70 rounded-2xl border border-emerald-200 space-y-2">
+                <label className="font-extrabold text-emerald-900 flex items-center gap-1.5">
+                  <i className="fa-brands fa-google-drive text-emerald-600"></i>
+                  <span>Tautan Google Drive (Direkomendasikan untuk File Besar)</span>
                 </label>
+                <p className="text-[11px] text-emerald-800 leading-relaxed">
+                  Upload PDF ukuran besar ke Google Drive, atur akses berbagi menjadi{' '}
+                  <strong>&quot;Siapa saja yang memiliki link&quot; (Pelihat / Viewer)</strong>, lalu tempel link-nya di bawah ini.
+                </p>
                 <input
                   type="url"
                   value={editingPdfBook.pdfFileUrl.startsWith('data:') ? '' : editingPdfBook.pdfFileUrl}
@@ -3129,9 +3317,15 @@ export default function App() {
                       fileName: editingPdfBook.fileName || 'Dokumen_Resep_MPASI.pdf',
                     })
                   }
-                  placeholder="https://drive.google.com/.../view atau link PDF langsung"
-                  className="w-full p-2.5 rounded-xl border border-gray-300 text-xs focus:ring-2 focus:ring-[#FF9F1C] outline-none"
+                  placeholder="https://drive.google.com/file/d/.../view?usp=sharing"
+                  className="w-full p-2.5 rounded-xl border border-emerald-300 bg-white text-xs focus:ring-2 focus:ring-emerald-500 outline-none"
                 />
+                {isGoogleDriveUrl(editingPdfBook.pdfFileUrl) && (
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-white px-2.5 py-1.5 rounded-lg border border-emerald-200">
+                    <i className="fa-solid fa-circle-check text-emerald-500"></i>
+                    <span>Link Google Drive valid terdeteksi! Otomatis ditampilkan dengan mode pratinjau tanpa error.</span>
+                  </div>
+                )}
               </div>
 
               <div>

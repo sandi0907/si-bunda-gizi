@@ -1,4 +1,9 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import {
+  getGoogleDrivePreviewUrl,
+  getGoogleDriveViewUrl,
+  getGoogleDriveDownloadUrl,
+} from '../utils/googleDrive';
 
 interface PdfCanvasViewerProps {
   pdfDataUrl: string;
@@ -102,9 +107,25 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [renderLoading, setRenderLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [driveLoading, setDriveLoading] = useState<boolean>(true);
 
-  // Load PDF Document when pdfDataUrl changes
+  const drivePreviewUrl = getGoogleDrivePreviewUrl(pdfDataUrl);
+  const driveViewUrl = getGoogleDriveViewUrl(pdfDataUrl);
+  const driveDownloadUrl = getGoogleDriveDownloadUrl(pdfDataUrl);
+
   useEffect(() => {
+    if (drivePreviewUrl) {
+      setDriveLoading(true);
+      setPdfDoc(null);
+      setNumPages(0);
+      setErrorMsg(null);
+      setRenderLoading(false);
+    }
+  }, [drivePreviewUrl]);
+
+  // Load PDF Document when pdfDataUrl changes (skip when using Google Drive iframe embed)
+  useEffect(() => {
+    if (drivePreviewUrl) return;
     let isCancelled = false;
 
     const trimmed = (pdfDataUrl || '').trim();
@@ -172,7 +193,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [pdfDataUrl]);
+  }, [pdfDataUrl, drivePreviewUrl]);
 
   // Render a specific page onto canvas
   const renderSinglePage = useCallback(
@@ -352,7 +373,112 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     setScale(1.0);
   };
 
-  const isPendingSource = (!pdfDataUrl || pdfDataUrl.trim() === '#' || pdfDataUrl.trim().length < 10) && !errorMsg;
+  const isPendingSource = !drivePreviewUrl && (!pdfDataUrl || pdfDataUrl.trim() === '#' || pdfDataUrl.trim().length < 10) && !errorMsg;
+
+  if (drivePreviewUrl) {
+    return (
+      <div
+        ref={containerRef}
+        className={`w-full bg-slate-900 rounded-2xl overflow-hidden flex flex-col border border-slate-700/80 transition-all ${
+          isFullscreen ? 'fixed inset-0 z-50 rounded-none h-screen' : 'shadow-xl'
+        }`}
+      >
+        {/* Google Drive Preview Toolbar */}
+        <div className="bg-slate-950 px-3 sm:px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2.5 text-white text-xs select-none">
+          <div className="flex items-center gap-2 min-w-0">
+            <i className="fa-brands fa-google-drive text-emerald-400 text-sm shrink-0"></i>
+            <span className="font-bold text-xs truncate max-w-[160px] sm:max-w-xs md:max-w-md text-slate-100">
+              {title || fileName || 'Dokumen PDF Google Drive'}
+            </span>
+            <span className="hidden md:inline-block text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold shrink-0">
+              Google Drive
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {driveViewUrl && (
+              <a
+                href={driveViewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold px-2.5 py-1 rounded-lg text-[11px] flex items-center gap-1.5 border border-slate-700 transition"
+                title="Buka langsung di Google Drive"
+              >
+                <i className="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                <span className="hidden sm:inline">Buka di Drive</span>
+              </a>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(!isFullscreen)}
+              className="p-1.5 text-slate-300 hover:text-white bg-slate-800/90 hover:bg-slate-700 rounded-lg border border-slate-700 transition"
+              title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
+            >
+              <i className={`fa-solid ${isFullscreen ? 'fa-compress' : 'fa-expand'} text-xs`}></i>
+            </button>
+
+            {driveDownloadUrl ? (
+              <a
+                href={driveDownloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="bg-[#FF9F1C] hover:bg-amber-600 active:scale-95 text-slate-950 font-extrabold px-2.5 sm:px-3 py-1 rounded-lg text-xs flex items-center gap-1.5 shadow transition"
+                title="Unduh File PDF dari Google Drive"
+              >
+                <i className="fa-solid fa-download text-xs"></i>
+                <span className="hidden sm:inline">Unduh</span>
+              </a>
+            ) : (
+              onDownload && (
+                <button
+                  type="button"
+                  onClick={onDownload}
+                  className="bg-[#FF9F1C] hover:bg-amber-600 active:scale-95 text-slate-950 font-extrabold px-2.5 sm:px-3 py-1 rounded-lg text-xs flex items-center gap-1.5 shadow transition"
+                  title="Unduh File PDF"
+                >
+                  <i className="fa-solid fa-download text-xs"></i>
+                  <span className="hidden sm:inline">Unduh</span>
+                </button>
+              )
+            )}
+          </div>
+        </div>
+
+        {/* Google Drive Embed Iframe */}
+        <div className={`relative w-full bg-slate-950 ${isFullscreen ? 'flex-1' : 'h-[580px] sm:h-[720px]'}`}>
+          {driveLoading && (
+            <div className="absolute inset-0 z-10 bg-slate-950/85 flex flex-col items-center justify-center p-6 text-white space-y-3 pointer-events-none">
+              <div className="w-12 h-12 rounded-full border-3 border-amber-500/30 border-t-amber-500 animate-spin flex items-center justify-center">
+                <i className="fa-brands fa-google-drive text-emerald-400 text-sm"></i>
+              </div>
+              <p className="text-xs font-semibold text-slate-200 text-center">
+                Memuat pratinjau PDF dari Google Drive...
+              </p>
+            </div>
+          )}
+          <iframe
+            key={drivePreviewUrl}
+            src={drivePreviewUrl}
+            title={title || fileName || 'Pratinjau PDF Google Drive'}
+            className="w-full h-full border-0 bg-white"
+            allow="autoplay"
+            allowFullScreen
+            onLoad={() => setDriveLoading(false)}
+          />
+        </div>
+
+        {/* Helpful Footer Info */}
+        <div className="bg-slate-950 px-4 py-2 border-t border-slate-800 text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+            <span>Jika tidak tampil, pastikan izin Google Drive disetel ke &quot;Siapa saja yang memiliki link&quot; atau klik Buka di Drive.</span>
+          </div>
+          <span className="text-[10px] text-slate-500 font-mono">Google Drive Viewer</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

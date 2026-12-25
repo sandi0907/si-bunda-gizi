@@ -344,6 +344,7 @@ export const dbSavePdfBook = async (
     const firestoreData: any = {
       id: bookId,
       title: book.title || 'Buku Resep MP-ASI',
+      docType: book.docType === 'materi' ? 'materi' : 'resep',
       ageCategory: book.ageCategory || '6 - 8 Bulan',
       fileName: book.fileName || `${book.title}.pdf`,
       fileSize: book.fileSize || 'Dokumen PDF',
