@@ -1899,7 +1899,7 @@ export default function App() {
                     <span className="w-6 h-6 rounded-full bg-[#FF9F1C] text-white font-black text-[11px] flex items-center justify-center shrink-0">2</span>
                     <div>
                       <p className="font-extrabold text-gray-800 mb-0.5">Navigasi Halaman</p>
-                      <p className="leading-relaxed text-gray-600">Tekan panah <strong>&lt; / &gt;</strong> untuk ganti halaman, atau pilih <strong>Semua Halaman</strong> untuk gulir ke bawah.</p>
+                      <p className="leading-relaxed text-gray-600">Geser ke bawah untuk melihat halaman berikutnya.</p>
                     </div>
                   </div>
                   <div className="bg-white rounded-xl p-3 border border-amber-100 flex items-start gap-2.5">
