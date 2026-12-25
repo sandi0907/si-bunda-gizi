@@ -95,19 +95,24 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   isLoadingCloud,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const allPagesContainerRef = useRef<HTMLDivElement>(null);
+  const currentRenderedScaleRef = useRef<number>(1.0);
+  const renderTaskRef = useRef<any>(null);
 
   const [pdfDoc, setPdfDoc] = useState<any>(null);
   const [numPages, setNumPages] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [scale, setScale] = useState<number>(1.0);
-  const [fitMode, setFitMode] = useState<'width' | 'custom'>('width');
+  const [fitMode, setFitMode] = useState<'page' | 'width' | 'custom'>('page');
   const [viewMode, setViewMode] = useState<'single' | 'continuous'>('single');
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [renderLoading, setRenderLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [driveLoading, setDriveLoading] = useState<boolean>(true);
+  const [driveZoom, setDriveZoom] = useState<number>(100);
+  const [resizeTick, setResizeTick] = useState<number>(0);
 
   const drivePreviewUrl = getGoogleDrivePreviewUrl(pdfDataUrl);
   const driveViewUrl = getGoogleDriveViewUrl(pdfDataUrl);
@@ -116,6 +121,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   useEffect(() => {
     if (drivePreviewUrl) {
       setDriveLoading(true);
+      setDriveZoom(100);
       setPdfDoc(null);
       setNumPages(0);
       setErrorMsg(null);
@@ -177,6 +183,8 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           setPdfDoc(doc);
           setNumPages(doc.numPages);
           setCurrentPage(1);
+          setFitMode('page');
+          setScale(1.0);
           setRenderLoading(false);
         }
       } catch (err: any) {
@@ -195,10 +203,44 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     };
   }, [pdfDataUrl, drivePreviewUrl]);
 
+  // Helper to compute active scale for a given page based on fitMode
+  const computePageScale = useCallback(
+    (baseViewport: { width: number; height: number }, includeSwitcherReserve: boolean) => {
+      const vpEl = viewportRef.current || containerRef.current;
+      const containerWidth = vpEl?.clientWidth || 800;
+      const containerHeight = vpEl?.clientHeight || Math.max(460, Math.min(window.innerHeight - 190, 820));
+      const padX = window.innerWidth < 640 ? 20 : 48;
+      const padY = window.innerWidth < 640 ? 20 : 48;
+      const switcherReserve = includeSwitcherReserve && numPages > 1 ? 56 : 0;
+
+      const availableWidth = Math.max(220, containerWidth - padX);
+      const availableHeight = Math.max(240, containerHeight - padY - switcherReserve);
+
+      if (fitMode === 'page') {
+        return Math.min(availableWidth / baseViewport.width, availableHeight / baseViewport.height);
+      }
+      if (fitMode === 'width') {
+        return availableWidth / baseViewport.width;
+      }
+      return scale;
+    },
+    [fitMode, scale, numPages]
+  );
+
   // Render a specific page onto canvas
   const renderSinglePage = useCallback(
     async (pageNumber: number) => {
       if (!pdfDoc || !canvasRef.current || !containerRef.current) return;
+
+      // Cancel any ongoing render before starting a new one
+      if (renderTaskRef.current) {
+        try {
+          renderTaskRef.current.cancel();
+        } catch {
+          // ignore cancel errors
+        }
+        renderTaskRef.current = null;
+      }
 
       try {
         setRenderLoading(true);
@@ -207,16 +249,10 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        // Calculate scale to fit container width smoothly on mobile and desktop
+        // Calculate scale dynamically for each page's dimensions (portrait / landscape)
         const baseViewport = page.getViewport({ scale: 1.0 });
-        const containerWidth = containerRef.current.clientWidth || 800;
-        const padding = window.innerWidth < 640 ? 16 : 48;
-        const availableWidth = Math.max(280, containerWidth - padding);
-
-        let activeScale = scale;
-        if (fitMode === 'width') {
-          activeScale = availableWidth / baseViewport.width;
-        }
+        const activeScale = computePageScale(baseViewport, true);
+        currentRenderedScaleRef.current = activeScale;
 
         const viewport = page.getViewport({ scale: activeScale });
 
@@ -229,27 +265,35 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
         ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
 
-        const renderContext = {
+        const renderTask = page.render({
           canvasContext: ctx,
-          viewport: viewport,
-        };
+          viewport,
+        });
+        renderTaskRef.current = renderTask;
 
-        await page.render(renderContext).promise;
+        await renderTask.promise;
+        renderTaskRef.current = null;
         setRenderLoading(false);
       } catch (e: any) {
+        if (e?.name === 'RenderingCancelledException') {
+          return;
+        }
         console.warn('Canvas render page error:', e);
         setRenderLoading(false);
       }
     },
-    [pdfDoc, scale, fitMode]
+    [pdfDoc, computePageScale]
   );
 
-  // Re-render single page on page / scale / mode changes
+  // Re-render single page on page / scale / mode / fullscreen changes
   useEffect(() => {
     if (viewMode === 'single' && pdfDoc && currentPage > 0) {
-      renderSinglePage(currentPage);
+      const raf = requestAnimationFrame(() => {
+        renderSinglePage(currentPage);
+      });
+      return () => cancelAnimationFrame(raf);
     }
-  }, [viewMode, pdfDoc, currentPage, scale, fitMode, renderSinglePage]);
+  }, [viewMode, pdfDoc, currentPage, scale, fitMode, isFullscreen, renderSinglePage]);
 
   // Render all pages for Continuous Scroll View
   useEffect(() => {
@@ -265,32 +309,28 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       if (!container) return;
       container.innerHTML = '';
 
-      const containerWidth = container.clientWidth || 800;
-      const padding = window.innerWidth < 640 ? 12 : 32;
-      const availableWidth = Math.max(280, containerWidth - padding);
-
       for (let i = 1; i <= pdfDoc.numPages; i++) {
         if (isCancelled) break;
         try {
           const page = await pdfDoc.getPage(i);
           const baseViewport = page.getViewport({ scale: 1.0 });
-          let activeScale = scale;
-          if (fitMode === 'width') {
-            activeScale = availableWidth / baseViewport.width;
+          const activeScale = computePageScale(baseViewport, false);
+          if (i === 1) {
+            currentRenderedScaleRef.current = activeScale;
           }
 
           const viewport = page.getViewport({ scale: activeScale });
           const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
 
           const pageWrapper = document.createElement('div');
-          pageWrapper.className = 'relative my-4 flex flex-col items-center shadow-lg rounded-lg overflow-hidden bg-white border border-gray-200';
+          pageWrapper.className = 'relative my-3 mx-auto shrink-0 flex flex-col items-center shadow-lg rounded-lg overflow-hidden bg-white border border-slate-700';
 
           const canvas = document.createElement('canvas');
           canvas.width = Math.floor(viewport.width * pixelRatio);
           canvas.height = Math.floor(viewport.height * pixelRatio);
           canvas.style.width = `${Math.floor(viewport.width)}px`;
           canvas.style.height = `${Math.floor(viewport.height)}px`;
-          canvas.className = 'max-w-full block';
+          canvas.className = fitMode === 'custom' ? 'block' : 'max-w-full block';
 
           const ctx = canvas.getContext('2d');
           if (ctx) {
@@ -314,28 +354,41 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       }
     };
 
-    renderAll();
+    const raf = requestAnimationFrame(renderAll);
 
     return () => {
       isCancelled = true;
+      cancelAnimationFrame(raf);
     };
-  }, [viewMode, pdfDoc, scale, fitMode]);
+  }, [viewMode, pdfDoc, scale, fitMode, isFullscreen, resizeTick, computePageScale]);
 
-  // Window resize listener to keep width responsive
+  // Cleanup any in-flight PDF.js render on unmount
+  useEffect(() => {
+    return () => {
+      if (renderTaskRef.current) {
+        try {
+          renderTaskRef.current.cancel();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
+
+  // Window resize listener to keep fit-page / fit-width responsive
   useEffect(() => {
     let timeout: any;
     const handleResize = () => {
       clearTimeout(timeout);
       timeout = setTimeout(() => {
-        if (fitMode === 'width' && pdfDoc) {
+        if ((fitMode === 'page' || fitMode === 'width') && pdfDoc) {
           if (viewMode === 'single') {
             renderSinglePage(currentPage);
           } else {
-            // trigger re-render
-            setScale((s) => s);
+            setResizeTick((t) => t + 1);
           }
         }
-      }, 200);
+      }, 180);
     };
 
     window.addEventListener('resize', handleResize);
@@ -359,18 +412,39 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   };
 
   const handleZoomIn = () => {
+    const base = fitMode === 'custom' ? scale : currentRenderedScaleRef.current;
+    const next = Math.min(3.0, +(base + 0.2).toFixed(2));
     setFitMode('custom');
-    setScale((s) => Math.min(2.5, +(s + 0.15).toFixed(2)));
+    setScale(next);
   };
 
   const handleZoomOut = () => {
+    const base = fitMode === 'custom' ? scale : currentRenderedScaleRef.current;
+    const next = Math.max(0.3, +(base - 0.2).toFixed(2));
     setFitMode('custom');
-    setScale((s) => Math.max(0.4, +(s - 0.15).toFixed(2)));
+    setScale(next);
+  };
+
+  const handleFitPage = () => {
+    setFitMode('page');
+    setScale(1.0);
   };
 
   const handleFitWidth = () => {
     setFitMode('width');
     setScale(1.0);
+  };
+
+  const handleDriveZoomIn = () => {
+    setDriveZoom((z) => Math.min(240, z + 20));
+  };
+
+  const handleDriveZoomOut = () => {
+    setDriveZoom((z) => Math.max(60, z - 20));
+  };
+
+  const handleDriveZoomReset = () => {
+    setDriveZoom(100);
   };
 
   const isPendingSource = !drivePreviewUrl && (!pdfDataUrl || pdfDataUrl.trim() === '#' || pdfDataUrl.trim().length < 10) && !errorMsg;
@@ -395,7 +469,39 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center flex-wrap gap-1.5 sm:gap-2">
+            {/* Google Drive frame zoom controls */}
+            <div className="flex items-center bg-slate-800/90 rounded-lg px-1.5 py-1 border border-slate-700 gap-1">
+              <button
+                type="button"
+                onClick={handleDriveZoomOut}
+                disabled={driveZoom <= 60}
+                className="p-1 text-slate-300 hover:text-white disabled:opacity-30 transition"
+                title="Perkecil Tampilan (-)"
+              >
+                <i className="fa-solid fa-minus text-[10px]"></i>
+              </button>
+              <button
+                type="button"
+                onClick={handleDriveZoomReset}
+                className={`px-1.5 text-[10px] font-mono transition ${
+                  driveZoom === 100 ? 'text-amber-400 font-bold' : 'text-slate-300 hover:text-white'
+                }`}
+                title="Reset ke Ukuran Fit Layar (100%)"
+              >
+                {driveZoom === 100 ? 'Fit' : `${driveZoom}%`}
+              </button>
+              <button
+                type="button"
+                onClick={handleDriveZoomIn}
+                disabled={driveZoom >= 240}
+                className="p-1 text-slate-300 hover:text-white disabled:opacity-30 transition"
+                title="Perbesar Tampilan (+)"
+              >
+                <i className="fa-solid fa-plus text-[10px]"></i>
+              </button>
+            </div>
+
             {driveViewUrl && (
               <a
                 href={driveViewUrl}
@@ -446,7 +552,11 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         </div>
 
         {/* Google Drive Embed Iframe */}
-        <div className={`relative w-full bg-slate-950 ${isFullscreen ? 'flex-1' : 'h-[580px] sm:h-[720px]'}`}>
+        <div
+          className={`relative w-full overflow-auto bg-slate-950 flex ${
+            isFullscreen ? 'flex-1 min-h-0' : 'h-[calc(100vh-190px)] min-h-[480px] max-h-[820px]'
+          }`}
+        >
           {driveLoading && (
             <div className="absolute inset-0 z-10 bg-slate-950/85 flex flex-col items-center justify-center p-6 text-white space-y-3 pointer-events-none">
               <div className="w-12 h-12 rounded-full border-3 border-amber-500/30 border-t-amber-500 animate-spin flex items-center justify-center">
@@ -457,22 +567,31 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               </p>
             </div>
           )}
-          <iframe
-            key={drivePreviewUrl}
-            src={drivePreviewUrl}
-            title={title || fileName || 'Pratinjau PDF Google Drive'}
-            className="w-full h-full border-0 bg-white"
-            allow="autoplay"
-            allowFullScreen
-            onLoad={() => setDriveLoading(false)}
-          />
+          <div
+            className="shrink-0 transition-all duration-150"
+            style={{
+              width: `${driveZoom}%`,
+              height: `${driveZoom}%`,
+              margin: driveZoom <= 100 ? 'auto' : '0',
+            }}
+          >
+            <iframe
+              key={drivePreviewUrl}
+              src={drivePreviewUrl}
+              title={title || fileName || 'Pratinjau PDF Google Drive'}
+              className="w-full h-full border-0 bg-white block"
+              allow="autoplay"
+              allowFullScreen
+              onLoad={() => setDriveLoading(false)}
+            />
+          </div>
         </div>
 
         {/* Helpful Footer Info */}
         <div className="bg-slate-950 px-4 py-2 border-t border-slate-800 text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
-            <span>Jika tidak tampil, pastikan izin Google Drive disetel ke &quot;Siapa saja yang memiliki link&quot; atau klik Buka di Drive.</span>
+            <span>Gunakan tombol + / − di atas atau kontrol zoom bawaan Drive. Jika gagal tampil, pastikan izin &quot;Siapa saja yang memiliki link&quot; aktif.</span>
           </div>
           <span className="text-[10px] text-slate-500 font-mono">Google Drive Viewer</span>
         </div>
@@ -559,30 +678,56 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             </div>
           )}
 
+          {/* Fit Mode quick toggle */}
+          <div className="hidden md:flex bg-slate-800 rounded-lg p-0.5 border border-slate-700">
+            <button
+              type="button"
+              onClick={handleFitPage}
+              className={`px-2 py-0.5 rounded text-[10px] font-bold transition ${
+                fitMode === 'page' ? 'bg-amber-500/20 text-amber-300' : 'text-slate-400 hover:text-white'
+              }`}
+              title="Pas 1 Halaman Penuh tanpa terpotong"
+            >
+              Fit Halaman
+            </button>
+            <button
+              type="button"
+              onClick={handleFitWidth}
+              className={`px-2 py-0.5 rounded text-[10px] font-bold transition ${
+                fitMode === 'width' ? 'bg-amber-500/20 text-amber-300' : 'text-slate-400 hover:text-white'
+              }`}
+              title="Sesuaikan Lebar Layar"
+            >
+              Lebar
+            </button>
+          </div>
+
           {/* Zoom controls */}
           <div className="flex items-center bg-slate-800/90 rounded-lg px-1.5 py-1 border border-slate-700 gap-1">
             <button
               type="button"
               onClick={handleZoomOut}
-              className="p-1 text-slate-400 hover:text-white transition"
+              disabled={fitMode === 'custom' && scale <= 0.3}
+              className="p-1 text-slate-300 hover:text-white disabled:opacity-30 transition"
               title="Perkecil (-)"
             >
               <i className="fa-solid fa-minus text-[10px]"></i>
             </button>
             <button
               type="button"
-              onClick={handleFitWidth}
-              className={`px-1 text-[10px] font-mono transition ${
-                fitMode === 'width' ? 'text-amber-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+              onClick={handleFitPage}
+              className={`px-1.5 text-[10px] font-mono transition ${
+                fitMode === 'page' ? 'text-amber-400 font-bold' : fitMode === 'width' ? 'text-sky-300 font-bold' : 'text-slate-200 hover:text-white'
               }`}
-              title="Sesuaikan Lebar Layar"
+              title="Klik untuk kembali ke Fit 1 Halaman Penuh"
             >
-              {fitMode === 'width' ? 'Auto' : `${Math.round(scale * 100)}%`}
+              {fitMode === 'page' ? 'Fit' : fitMode === 'width' ? 'Lebar' : `${Math.round(scale * 100)}%`}
             </button>
             <button
               type="button"
               onClick={handleZoomIn}
-              className="p-1 text-slate-400 hover:text-white transition"
+              disabled={fitMode === 'custom' && scale >= 3.0}
+              className="p-1 text-slate-300 hover:text-white disabled:opacity-30 transition"
               title="Perbesar (+)"
             >
               <i className="fa-solid fa-plus text-[10px]"></i>
@@ -615,9 +760,12 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       </div>
 
       {/* Main Canvas View Area */}
-      <div className={`relative w-full overflow-auto bg-slate-950 flex flex-col items-center justify-start ${
-        isFullscreen ? 'flex-1 p-2 sm:p-6' : 'min-h-[500px] sm:min-h-[700px] max-h-[780px] p-2 sm:p-6'
-      }`}>
+      <div
+        ref={viewportRef}
+        className={`relative w-full overflow-auto bg-slate-950 flex flex-col ${
+          isFullscreen ? 'flex-1 min-h-0 p-2 sm:p-6' : 'h-[calc(100vh-190px)] min-h-[460px] max-h-[820px] p-2 sm:p-6'
+        }`}
+      >
         {/* Loading Spinner */}
         {(renderLoading || isLoadingCloud || isPendingSource) && (
           <div className="absolute inset-0 z-20 bg-slate-950/80 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-white space-y-3">
@@ -634,7 +782,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
         {/* Error Fallback */}
         {errorMsg && !renderLoading && (
-          <div className="my-auto p-6 sm:p-8 max-w-md text-center text-white bg-slate-900 border border-red-500/30 rounded-2xl space-y-4">
+          <div className="m-auto p-6 sm:p-8 max-w-md text-center text-white bg-slate-900 border border-red-500/30 rounded-2xl space-y-4">
             <div className="w-14 h-14 rounded-full bg-red-500/20 text-red-400 flex items-center justify-center text-2xl mx-auto">
               <i className="fa-solid fa-triangle-exclamation"></i>
             </div>
@@ -667,19 +815,26 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
         {/* View Mode: Single Page */}
         {viewMode === 'single' && !errorMsg && (
-          <div className="flex flex-col items-center justify-center my-auto w-full max-w-full">
-            <div className="shadow-2xl rounded-lg overflow-hidden border border-slate-800 bg-white inline-block max-w-full">
-              <canvas ref={canvasRef} className="block max-w-full h-auto mx-auto" />
+          <div className="flex flex-col items-center m-auto shrink-0">
+            <div
+              className={`shadow-2xl rounded-lg overflow-hidden border border-slate-800 bg-white inline-block ${
+                fitMode === 'custom' ? '' : 'max-w-full'
+              }`}
+            >
+              <canvas
+                ref={canvasRef}
+                className={fitMode === 'custom' ? 'block' : 'block max-w-full h-auto mx-auto'}
+              />
             </div>
 
-            {/* Bottom floating page switcher on mobile */}
+            {/* Bottom floating page switcher */}
             {numPages > 1 && (
-              <div className="mt-4 flex items-center gap-3 bg-slate-900/95 border border-slate-800 rounded-full px-4 py-1.5 shadow-lg">
+              <div className="mt-3 flex items-center gap-3 bg-slate-900/95 border border-slate-800 rounded-full px-4 py-1.5 shadow-lg">
                 <button
                   type="button"
                   onClick={handlePrevPage}
                   disabled={currentPage <= 1}
-                  className="p-1.5 text-slate-300 hover:text-white disabled:opacity-30 disabled:hover:text-slate-300"
+                  className="p-1 text-slate-300 hover:text-white disabled:opacity-30 disabled:hover:text-slate-300"
                 >
                   <i className="fa-solid fa-arrow-left text-xs"></i>
                 </button>
@@ -690,7 +845,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                   type="button"
                   onClick={handleNextPage}
                   disabled={currentPage >= numPages}
-                  className="p-1.5 text-slate-300 hover:text-white disabled:opacity-30 disabled:hover:text-slate-300"
+                  className="p-1 text-slate-300 hover:text-white disabled:opacity-30 disabled:hover:text-slate-300"
                 >
                   <i className="fa-solid fa-arrow-right text-xs"></i>
                 </button>
@@ -701,7 +856,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
         {/* View Mode: Continuous Scroll All Pages */}
         {viewMode === 'continuous' && !errorMsg && (
-          <div ref={allPagesContainerRef} className="w-full flex flex-col items-center" />
+          <div ref={allPagesContainerRef} className="min-w-full flex flex-col" />
         )}
       </div>
 
